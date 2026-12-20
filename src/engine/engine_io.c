@@ -468,6 +468,7 @@ void mj_saveModel(const mjModel* m, const char* filename, void* buffer, mjtSize 
   bufwrite(&m->flg_gravcomp, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   bufwrite(&m->flg_surfacevel, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   bufwrite(&m->flg_adhesion, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
+  bufwrite(&m->flg_efficiency, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   {
     MJMODEL_POINTERS_PREAMBLE(m)
     #define X(type, name, nr, nc)  \
@@ -587,7 +588,7 @@ mjModel* mj_loadModelBuffer(const void* buffer, mjtSize buffer_sz) {
 
   // read options and buffer
   if (ptrbuf + sizeof(mjOption) + sizeof(mjVisual) + sizeof(mjStatistic) +
-      sizeof(mjtBool) * 3 > buffer_sz) {
+      sizeof(mjtBool) * 4 > buffer_sz) {
     mju_warning("Truncated model file - ran out of data while reading structs");
     mj_deleteModel(m);
     return NULL;
@@ -598,6 +599,7 @@ mjModel* mj_loadModelBuffer(const void* buffer, mjtSize buffer_sz) {
   bufread(&m->flg_gravcomp, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   bufread(&m->flg_surfacevel, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   bufread(&m->flg_adhesion, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
+  bufread(&m->flg_efficiency, sizeof(mjtBool), buffer_sz, buffer, &ptrbuf);
   {
     MJMODEL_POINTERS_PREAMBLE(m)
     #define X(type, name, nr, nc)                                           \
@@ -648,7 +650,7 @@ mjtSize mj_sizeModel(const mjModel* m) {
     + sizeof(mjOption)
     + sizeof(mjVisual)
     + sizeof(mjStatistic)
-    + sizeof(mjtBool)*3);
+    + sizeof(mjtBool)*4);
 
   MJMODEL_POINTERS_PREAMBLE(m)
 #define X(type, name, nr, nc)         \
@@ -2631,6 +2633,28 @@ static const char* validateActuators(const mjModel* m) {
         mj_dcmotorSlots(dynprm, gainprm).num_slots != actnum) {
       return "Invalid model: actuator_actnum does not match the states of a DC motor.";
     }
+    if (gaintype == mjGAIN_DCMOTOR && m->actuator_plugin[i] < 0 &&
+        (!isfinite(gainprm[8]) || gainprm[8] < 0)) {
+      return "Invalid model: DC motor ironsat (gainprm[8]) must be finite and non-negative.";
+    }
+
+    // actuator efficiency: finite in (0, 1] with finite reciprocal (guard 1/eta_b overflow)
+    mjtNum eta_f = m->actuator_efficiency[2*i];
+    mjtNum eta_b = m->actuator_efficiency[2*i+1];
+    if (!isfinite(eta_f) || !isfinite(eta_b) ||
+        eta_f < mjMINVAL || eta_f > 1 || eta_b < mjMINVAL || eta_b > 1) {
+      return "Invalid model: actuator_efficiency must be finite and in (0, 1].";
+    }
+    if (eta_f < 1 || eta_b < 1) {
+      if (trntype == mjTRN_JOINT || trntype == mjTRN_JOINTINPARENT) {
+        int jtype = m->jnt_type[m->actuator_trnid[2*i]];
+        if (jtype != mjJNT_HINGE && jtype != mjJNT_SLIDE) {
+          return "Invalid model: actuator_efficiency < 1 requires a hinge or slide joint.";
+        }
+      } else if (trntype != mjTRN_TENDON) {
+        return "Invalid model: actuator_efficiency < 1 requires joint or tendon transmission.";
+      }
+    }
 
     // SO3 servo: 3 outputs; without dynamics the target is read from 4 or 3 controls,
     // with dynamics it is an exponential map in 3 activations
@@ -2656,7 +2680,7 @@ static const char* validateActuators(const mjModel* m) {
     }
   }
 
-  // actuator adding damping and armature to a joint or tendon: its id, -1: none, -2: several
+  // actuator adding damping, armature, or efficiency to a joint or tendon: -1: none, -2: several
   for (int i=0; i < m->njnt; i++) {
     if (m->jnt_actuatorid[i] < -2 || m->jnt_actuatorid[i] >= m->nactuator) {
       return "Invalid model: jnt_actuatorid out of bounds.";

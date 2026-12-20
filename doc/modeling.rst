@@ -772,7 +772,8 @@ Force clamping at joint input with :ref:`joint/actuatorfrcrange<body-joint-actua
   instead: a :ref:`pid<actuator-pid>` or :ref:`dcmotor<actuator-dcmotor>` with the required subset of ``pos``, ``vel``
   and ``ff`` :ref:`inputs<actuator-pid-input>`, its output bounded by :ref:`forcerange<actuator-general-forcerange>`.
   This keeps the limit on the actuator that produces the force, and the :ref:`actuatorfrc<sensor-actuatorfrc>` sensor
-  reports the force actually applied.
+  reports the force actually applied. It also keeps :ref:`efficiency<actuator-general-efficiency>` proportional to the
+  net actuator torque, since stacked actuators on the same target sum their friction contributions separately.
 
   Joint clamping remains useful when the transmission combines actuator forces across joints, yet each joint is
   driven by a single torque-limited motor:

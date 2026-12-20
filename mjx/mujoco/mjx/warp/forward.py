@@ -84,6 +84,7 @@ def _forward_shim(
     actuator_delay: wp.array2d[float],
     actuator_dynprm: wp.array2d[mjwp_types.vec10],
     actuator_dyntype: wp.array[int],
+    actuator_efficiency: wp.array2d[wp.vec2],
     actuator_forcelimited: wp.array[bool],
     actuator_forcerange: wp.array2d[wp.vec2],
     actuator_gainprm: wp.array2d[mjwp_types.vec10],
@@ -308,6 +309,7 @@ def _forward_shim(
     flexstrain_J_rowadr: wp.array[int],
     flexstrain_J_rownnz: wp.array[int],
     flg_adhesion: bool,
+    flg_efficiency: bool,
     flg_gravcomp: wp.array[int],
     flg_surfacevel: bool,
     geom_aabb: wp.array3d[wp.vec3],
@@ -921,6 +923,7 @@ def _forward_shim(
   _m.actuator_delay = actuator_delay
   _m.actuator_dynprm = actuator_dynprm
   _m.actuator_dyntype = actuator_dyntype
+  _m.actuator_efficiency = actuator_efficiency
   _m.actuator_forcelimited = actuator_forcelimited
   _m.actuator_forcerange = actuator_forcerange
   _m.actuator_gainprm = actuator_gainprm
@@ -1145,6 +1148,7 @@ def _forward_shim(
   _m.flexstrain_J_rowadr = flexstrain_J_rowadr
   _m.flexstrain_J_rownnz = flexstrain_J_rownnz
   _m.flg_adhesion = flg_adhesion
+  _m.flg_efficiency = flg_efficiency
   _m.flg_gravcomp = flg_gravcomp
   _m.flg_surfacevel = flg_surfacevel
   _m.geom_aabb = geom_aabb
@@ -2156,6 +2160,7 @@ def _forward_jax_impl(m: types.Model, d: types.Data):
           'actuator_dampingpoly',
           'actuator_delay',
           'actuator_dynprm',
+          'actuator_efficiency',
           'actuator_force',
           'actuator_forcerange',
           'actuator_gainprm',
@@ -2715,6 +2720,7 @@ def _forward_jax_impl(m: types.Model, d: types.Data):
       m._impl.actuator_delay,
       m.actuator_dynprm,
       m.actuator_dyntype,
+      m.actuator_efficiency,
       m.actuator_forcelimited,
       m.actuator_forcerange,
       m.actuator_gainprm,
@@ -2939,6 +2945,7 @@ def _forward_jax_impl(m: types.Model, d: types.Data):
       m._impl.flexstrain_J_rowadr,
       m._impl.flexstrain_J_rownnz,
       m._impl.flg_adhesion,
+      m.flg_efficiency,
       jax.numpy.array([m.flg_gravcomp], dtype=jax.numpy.int32),
       m.flg_surfacevel,
       m.geom_aabb,
@@ -3771,6 +3778,7 @@ def _step_shim(
     actuator_delay: wp.array2d[float],
     actuator_dynprm: wp.array2d[mjwp_types.vec10],
     actuator_dyntype: wp.array[int],
+    actuator_efficiency: wp.array2d[wp.vec2],
     actuator_forcelimited: wp.array[bool],
     actuator_forcerange: wp.array2d[wp.vec2],
     actuator_gainprm: wp.array2d[mjwp_types.vec10],
@@ -3997,6 +4005,7 @@ def _step_shim(
     flexstrain_J_rowadr: wp.array[int],
     flexstrain_J_rownnz: wp.array[int],
     flg_adhesion: bool,
+    flg_efficiency: bool,
     flg_gravcomp: wp.array[int],
     flg_surfacevel: bool,
     geom_aabb: wp.array3d[wp.vec3],
@@ -4637,6 +4646,7 @@ def _step_shim(
   _m.actuator_delay = actuator_delay
   _m.actuator_dynprm = actuator_dynprm
   _m.actuator_dyntype = actuator_dyntype
+  _m.actuator_efficiency = actuator_efficiency
   _m.actuator_forcelimited = actuator_forcelimited
   _m.actuator_forcerange = actuator_forcerange
   _m.actuator_gainprm = actuator_gainprm
@@ -4863,6 +4873,7 @@ def _step_shim(
   _m.flexstrain_J_rowadr = flexstrain_J_rowadr
   _m.flexstrain_J_rownnz = flexstrain_J_rownnz
   _m.flg_adhesion = flg_adhesion
+  _m.flg_efficiency = flg_efficiency
   _m.flg_gravcomp = flg_gravcomp
   _m.flg_surfacevel = flg_surfacevel
   _m.geom_aabb = geom_aabb
@@ -5917,6 +5928,7 @@ def _step_jax_impl(m: types.Model, d: types.Data):
           'actuator_dampingpoly',
           'actuator_delay',
           'actuator_dynprm',
+          'actuator_efficiency',
           'actuator_force',
           'actuator_forcerange',
           'actuator_gainprm',
@@ -6496,6 +6508,7 @@ def _step_jax_impl(m: types.Model, d: types.Data):
       m._impl.actuator_delay,
       m.actuator_dynprm,
       m.actuator_dyntype,
+      m.actuator_efficiency,
       m.actuator_forcelimited,
       m.actuator_forcerange,
       m.actuator_gainprm,
@@ -6722,6 +6735,7 @@ def _step_jax_impl(m: types.Model, d: types.Data):
       m._impl.flexstrain_J_rowadr,
       m._impl.flexstrain_J_rownnz,
       m._impl.flg_adhesion,
+      m.flg_efficiency,
       jax.numpy.array([m.flg_gravcomp], dtype=jax.numpy.int32),
       m.flg_surfacevel,
       m.geom_aabb,

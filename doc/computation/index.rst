@@ -986,6 +986,12 @@ with a 1 at the joint address. For tendons this is known as the moment arm vecto
    floating spheres and connect them with tendons in series. Then the contacts between the spheres and the surrounding
    surfaces will have load-dependent (i.e., Coulomb) friction, but this is less efficient to simulate.
 
+An actuator with :ref:`efficiency<actuator-general-efficiency>` below 1 on a scalar joint (hinge or slide) or tendon
+adds an actuator-force-proportional term to that target's friction loss bound in ``mjData.efc_frictionloss`` after
+actuation. It reuses the target's existing row when static ``frictionloss`` is positive, and instantiates one when
+static ``frictionloss`` is zero. Asymmetric forward and backdrive bounds are handled by translating the symmetric
+friction box, as described in :ref:`Actuator efficiency<soEfficiency>`.
+
 .. _coLimit:
 
 Limit
@@ -1807,6 +1813,35 @@ Adhesion
   :ref:`IPC flex adhesion<flex-contact-adhesion>` (under ``<contact ipc="true"/>``) adds a :math:`C^1` piecewise-quadratic
   cohesive potential on the detachment zone beyond the rest standoff, gated by contact latching so approaching surfaces
   exert no force at a distance until physical contact occurs.
+
+.. _soEfficiency:
+
+Actuator efficiency
+  An actuator with :ref:`efficiency<actuator-general-efficiency>` :math:`(\eta_f, \eta_b) \in (0, 1]^2` adds
+  load-dependent friction to its target scalar joint or tendon using the same translation trick as
+  :ref:`adhesion<soAdhesion>`. Let :math:`\tau_m = N f_{\text{act}}` be the target-side actuator force, with
+  :math:`\mu_f = 1 - \eta_f`, :math:`\mu_b = 1/\eta_b - 1`, :math:`\mu_{\text{avg}} = (\mu_f + \mu_b)/2`, and
+  :math:`\mu_{\text{dif}} = (\mu_f - \mu_b)/2`. After actuation, the engine sets the row's symmetric bound in
+  ``mjData.efc_frictionloss`` to :math:`\tau_c + \mu_{\text{avg}} |\tau_m|`, where :math:`\tau_c` is the static
+  ``frictionloss``. It applies a midpoint shift :math:`s = \mu_{\text{dif}} \tau_m` (subtracted from the driving force
+  during the solve) and biases the row's reference acceleration by
+
+  .. math::
+     \ar \rightarrow \ar + R \, s
+
+  (when several actuators share a target, their bound and shift contributions are summed). With :math:`D = R^{-1}` and
+  acceleration residual :math:`\ac - \ar`, the net friction force is
+
+  .. math::
+     f_{\text{total}} = \operatorname{clip}\!\left(-D(\ac - \ar),\; -f_-,\; +f_+\right),
+
+  where for a single actuator :math:`(f_-, f_+) = (\tau_c + \mu_f |\tau_m|,\, \tau_c + \mu_b |\tau_m|)` when
+  :math:`\tau_m > 0`, and the two bounds swap when :math:`\tau_m < 0`. The soft quadratic zone remains centered at zero
+  force and strictly passive, and ``mjData.actuator_force`` remains the unshifted actuator force. With
+  :ref:`NoSlip<soNoSlip>` (both the dual pass and :ref:`primalnoslip<option-flag-primalnoslip>`), the :math:`R s` offset
+  is removed from the no-slip target so holding joints do not creep. Disabling
+  :ref:`frictionloss<option-flag-frictionloss>` (:ref:`mjDSBL_FRICTIONLOSS<mjtDisableBit>`) suppresses both the added
+  bound and the shift.
 
 To summarize, the constraint behavior is determined by three per-constraint quantities: impedance :math:`0<d<1`, damping
 :math:`b > 0`, and stiffness :math:`k \geq 0`. These are computed from the :at:`solimp` and :at:`solref` attributes as

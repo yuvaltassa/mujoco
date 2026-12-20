@@ -844,6 +844,7 @@ typedef struct mjsActuator_ {      // actuator specification
   double inheritrange;             // automatic range setting for position and intvelocity
   double damping[mjNPOLY+1];       // damping coefficients
   double armature;                 // armature inertia
+  double efficiency[2];            // forward and backdrive efficiency
 
   // input/output clamping
   mjtLimited ctrllimited;          // are control limits defined

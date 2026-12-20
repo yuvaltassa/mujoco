@@ -612,7 +612,8 @@ from its default.
 
 :at:`frictionloss`: :at-val:`[disable, enable], "enable"`
    This flag disables all standard computations related to friction loss constraints, including
-   :ref:`capstan friction<CCapstan>` on spatial tendons.
+   :ref:`capstan friction<CCapstan>` on spatial tendons and load-dependent friction from actuator
+   :ref:`efficiency<actuator-general-efficiency>` (both the added bound and the asymmetric shift).
 
 .. _option-flag-limit:
 
@@ -6652,6 +6653,58 @@ specify them independently.
    See also the note in :ref:`damping<actuator-general-damping>` regarding multiple actuators acting on the same
    transmission target.
 
+.. _actuator-general-efficiency:
+
+:at:`efficiency`: :at-val:`real(2), "1 1"`
+   Dimensionless forward and backdrive transmission efficiency, defined as :at:`efficiency` = ":at-val:`eta_f`
+   [:at-val:`eta_b`]". It accepts one or two finite values in :math:`(0, 1]` (at least ``mjMINVAL``). A single value
+   sets :math:`\eta_b = \eta_f` (not 1). The default ``"1 1"`` disables load-dependent friction. Values below 1 are
+   supported on 1-DOF joints (``hinge`` and ``slide``) via :at:`joint` or :at:`jointinparent` and on :at:`tendon`
+   transmissions; the compiler rejects them on ``ball``, ``free``, ``site``, ``slider-crank``, and ``body``
+   transmissions.
+
+   Let :math:`\tau_m = N f_{\text{act}}` be the target-side actuator force, equal to ``mjData.actuator_force`` times the
+   first element of :ref:`gear<actuator-general-gear>` (uniform across all actuators, including
+   :ref:`dcmotor<actuator-dcmotor>`). With :math:`\mu_f = 1 - \eta_f` and :math:`\mu_b = 1/\eta_b - 1`, define
+   :math:`\mu_{\text{avg}} = (\mu_f + \mu_b)/2 = \tfrac{1}{2}(1/\eta_b - \eta_f)` and
+   :math:`\mu_{\text{dif}} = (\mu_f - \mu_b)/2 = 1 - \tfrac{1}{2}(1/\eta_b + \eta_f)`. During sliding at target velocity
+   :math:`\omega`, the output force is :math:`\tau_{\text{out}} = \tau_m - \tau_f` with
+
+   .. math::
+
+      \tau_f = \mu_{\text{avg}} |\tau_m| \operatorname{sgn}(\omega) + \mu_{\text{dif}} \tau_m.
+
+   For :math:`\tau_m > 0`, output force (before static friction loss) lies in
+   :math:`[\eta_f \tau_m,\, \tau_m / \eta_b]`, giving :math:`\eta_f \tau_m` when driving forward and
+   :math:`\tau_m / \eta_b` when backdriving. A load-referenced friction law
+   :math:`\tau_m = \tau_{\text{load}} \pm b |\tau_{\text{load}}|` (:math:`0 \le b < 1`) maps to
+   :math:`\eta_f = 1/(1+b)` and :math:`\eta_b = 1 - b = 2 - 1/\eta_f` (the small-angle inclined-plane relation). A
+   symmetric motor-torque loss :math:`\mu \in [0, 1)` maps to :math:`\eta_f = 1 - \mu` and
+   :math:`\eta_b = 1/(1+\mu)`.
+
+   Each step after actuation, the engine adds :math:`\mu_{\text{avg}} |\tau_m|` to the target DOF or tendon's static
+   :at:`frictionloss` in ``mjData.efc_frictionloss``. This does not mutate :ref:`mjModel`, adds no activation state, and
+   adds no extra constraint row when static :at:`frictionloss` is already positive. Asymmetry is solved as a translated
+   symmetric friction box whose soft quadratic zone stays centered at zero force; see
+   :ref:`Actuator efficiency<soEfficiency>` and the `DC motor technical note <_static/dcmotor.pdf>`__ (Sections 1.2 and
+   2.1). ``mjData.actuator_force`` stays the unshifted actuator force. With
+   :ref:`noslip_iterations<option-noslip_iterations>` (including :ref:`primalnoslip<option-flag-primalnoslip>`), the
+   reference-acceleration offset is removed from the no-slip target so holding joints do not creep. Disabling
+   :ref:`frictionloss<option-flag-frictionloss>` suppresses both the added bound and the shift.
+
+   - Multiple actuators on the same joint or tendon sum their contributions. Replace a split
+     :ref:`position<actuator-position>` and :ref:`velocity<actuator-velocity>` pair with a single
+     :ref:`pid<actuator-pid>` or :ref:`dcmotor<actuator-dcmotor>` so friction scales with the net torque.
+   - Only actuator force :math:`\tau_m` enters the bound, not external load or rotor inertial torque
+     :math:`J_r \ddot\theta`. At :math:`\tau_m = 0`, only static :at:`frictionloss` remains, so this attribute cannot
+     model self-locking (non-backdrivable) gears with :math:`\eta_f \le 0.5` or off-axis bearing friction.
+   - Passive :ref:`body/gravcomp<body-gravcomp>` does not enter ``mjData.actuator_force``. Gravity compensation must
+     enter ``mjData.actuator_force`` (for example via feedforward) to contribute to load-dependent friction.
+   - In :ref:`mj_inverse`, ``mjData.actuator_force`` is read as an input, as for :ref:`capstan friction<CCapstan>`.
+     Standalone inverse dynamics with zero ``mjData.actuator_force`` sees only static :at:`frictionloss`.
+   - Stored in ``mjModel.actuator_efficiency`` (``mjsActuator.efficiency``). Toggling an actuator between 1 and a value
+     below 1 at runtime requires calling :ref:`mj_setConst`.
+
 .. _actuator-general-cranklength:
 
 :at:`cranklength`: :at-val:`real, "0"`
@@ -6952,11 +7005,14 @@ This element does not have custom attributes. It only has common attributes, whi
 
 .. _actuator-motor-armature:
 
+.. _actuator-motor-efficiency:
+
 
 .. |actuator/motor attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`,
+   :at:`efficiency`
 
 |actuator/motor attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7029,10 +7085,13 @@ This element has one custom attribute in addition to the common attributes:
 
 .. _actuator-position-armature:
 
+.. _actuator-position-efficiency:
+
 .. |actuator/position attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`,
+   :at:`efficiency`
 
 |actuator/position attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7140,6 +7199,8 @@ This element has custom attributes in addition to the common attributes:
 .. _actuator-pid-damping:
 
 .. _actuator-pid-armature:
+
+.. _actuator-pid-efficiency:
 
 .. _actuator-pid-cranklength:
 
@@ -7390,10 +7451,13 @@ This element has one custom attribute in addition to the common attributes:
 
 .. _actuator-velocity-armature:
 
+.. _actuator-velocity-efficiency:
+
 .. |actuator/velocity attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`,
+   :at:`efficiency`
 
 |actuator/velocity attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7479,11 +7543,13 @@ This element has one custom attribute in addition to the common attributes:
 
 .. _actuator-intvelocity-armature:
 
+.. _actuator-intvelocity-efficiency:
+
 .. |actuator/intvelocity attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`actlimited`,
    :at:`ctrlrange`, :at:`forcerange`, :at:`actrange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`,
    :at:`jointinparent`, :at:`tendon`, :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`,
-   :at:`damping`, :at:`armature`
+   :at:`damping`, :at:`armature`, :at:`efficiency`
 
 |actuator/intvelocity attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7578,10 +7644,13 @@ This element has one custom attribute in addition to the common attributes:
 
 .. _actuator-damper-armature:
 
+.. _actuator-damper-efficiency:
+
 .. |actuator/damper attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`,
+   :at:`efficiency`
 
 |actuator/damper attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7659,10 +7728,13 @@ This element has four custom attributes in addition to the common attributes:
 
 .. _actuator-cylinder-armature:
 
+.. _actuator-cylinder-efficiency:
+
 .. |actuator/cylinder attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`, :at:`damping`, :at:`armature`,
+   :at:`efficiency`
 
 |actuator/cylinder attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7749,11 +7821,13 @@ This element has nine custom attributes in addition to the common attributes:
 
 .. _actuator-muscle-armature:
 
+.. _actuator-muscle-efficiency:
+
 
 .. |actuator/muscle attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`ctrllimited`, :at:`forcelimited`, :at:`ctrlrange`,
    :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`, :at:`tendon`,
-   :at:`cranksite`, :at:`slidersite`, :at:`user`, :at:`damping`, :at:`armature`
+   :at:`cranksite`, :at:`slidersite`, :at:`user`, :at:`damping`, :at:`armature`, :at:`efficiency`
 
 |actuator/muscle attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7896,7 +7970,7 @@ This element has a subset of the common attributes and two custom attributes.
 This element creates a DC motor actuator. See the `DC motor technical note <_static/dcmotor.pdf>`__ for complete
 mathematical formulations and parameter semantics, but we include a few important notes below. Note that :el:`dcmotor`
 does not conform to the affine gain / bias structure of the :ref:`general actuation model<geActuation>`, except for
-the stateless case.
+the stateless case without :ref:`ironsat<actuator-dcmotor-ironsat>`.
 
 - :ref:`resistance<actuator-dcmotor-resistance>`, :ref:`motorconst<actuator-dcmotor-motorconst>` and
   :ref:`nominal<actuator-dcmotor-nominal>` are each optional, but some combination of them is required.
@@ -7907,8 +7981,11 @@ the stateless case.
   default is the plain voltage-commanded motor. With
   ``input="none"`` the actuator has no control inputs at all and acts as a purely passive device.
 - Optional features include electrical dynamics (:ref:`inductance<actuator-dcmotor-inductance>`),
+  magnetic saturation (:ref:`ironsat<actuator-dcmotor-ironsat>`),
   :ref:`cogging torque<actuator-dcmotor-cogging>`, :ref:`thermal resistance variation<actuator-dcmotor-thermal>`, and
-  :ref:`LuGre<actuator-dcmotor-lugre>` friction.
+  :ref:`LuGre<actuator-dcmotor-lugre>` friction. Model gearbox losses with the common
+  :ref:`efficiency<actuator-general-efficiency>` attribute rather than scaling
+  :ref:`motorconst<actuator-dcmotor-motorconst>`.
 
 The underlying :el:`general` attributes are set to the :el:`dcmotor` type, and their associated parameter arrays are
 computed internally:
@@ -7947,6 +8024,8 @@ This element has the following custom attributes in addition to the common attri
 
 .. _actuator-dcmotor-armature:
 
+.. _actuator-dcmotor-efficiency:
+
 .. _actuator-dcmotor-cranklength:
 
 .. _actuator-dcmotor-joint:
@@ -7967,8 +8046,8 @@ This element has the following custom attributes in addition to the common attri
 
 .. |actuator/dcmotor attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`nsample`, :at:`interp`, :at:`delay`, :at:`ctrllimited`, :at:`ctrlrange`,
-   :at:`lengthrange`, :at:`gear`, :at:`damping`, :at:`armature`, :at:`cranklength`, :at:`joint`, :at:`jointinparent`,
-   :at:`tendon`, :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`
+   :at:`lengthrange`, :at:`gear`, :at:`damping`, :at:`armature`, :at:`efficiency`, :at:`cranklength`, :at:`joint`,
+   :at:`jointinparent`, :at:`tendon`, :at:`cranksite`, :at:`slidersite`, :at:`site`, :at:`refsite`, :at:`user`
 
 |actuator/dcmotor attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -7984,8 +8063,10 @@ This element has the following custom attributes in addition to the common attri
    Motor constants, defined as :at:`motorconst` = ":at-val:`Kt` :at-val:`Ke`" (N·m/A, equivalently V·s/rad).
    :at-val:`Kt` is the torque constant and :at-val:`Ke` the back-EMF constant; they can differ when magnetic saturation
    is present. If both are positive, the effective constant is :math:`K = \sqrt{K_t K_e}` (geometric mean). If only one
-   is positive, :math:`K` equals that value. If a datasheet specifies the speed constant :math:`K_v` in rad/(V·s), use
-   :math:`K_e = 1/K_v`. Both constants must be non-negative, and :math:`K` must be positive unless
+   is positive, :math:`K` equals that value. To model current-dependent magnetic saturation, use
+   :ref:`ironsat<actuator-dcmotor-ironsat>`; to model gearbox losses without distorting back-EMF or backdriving, use
+   :ref:`efficiency<actuator-general-efficiency>`. If a datasheet specifies the speed constant :math:`K_v` in rad/(V·s),
+   use :math:`K_e = 1/K_v`. Both constants must be non-negative, and :math:`K` must be positive unless
    :ref:`input<actuator-dcmotor-input>` is "none". (see `tech note <_static/dcmotor.pdf>`__, Sections 1.1 and 2.1)
 
 .. _actuator-dcmotor-nominal:
@@ -8012,6 +8093,14 @@ This element has the following custom attributes in addition to the common attri
    specify the thermal time constant: :at-val:`timeconst` = :at-val:`resistance` :math:`\times` :at-val:`capacitance`.
    Specify any two of them; if all three are given, :at-val:`capacitance` = :at-val:`timeconst` / :at-val:`resistance`.
    If all are 0 (the default), thermal modeling is disabled. Adds one activation variable for winding temperature.
+   Joule heating :math:`P = i^2 R(T)` uses the true electrical current :math:`i` (before
+   :ref:`ironsat<actuator-dcmotor-ironsat>`), with :math:`R(T)` floored at ``mjMINVAL``. When the actuator is
+   force-limited and :math:`K > 0`, the current used for thermal dissipation is clamped to the range implied by
+   :at:`forcerange` :math:`[\tau_{\min}, \tau_{\max}]`: :math:`[\tau_{\min}/K, \tau_{\max}/K]` without :at:`ironsat`,
+   or with :math:`\tau_{\text{sat}} > 0`, each bound :math:`r` with :math:`|r| < \tau_{\text{sat}}` mapped to
+   :math:`(\tau_{\text{sat}}/K)\operatorname{atanh}(r/\tau_{\text{sat}})` and any side with
+   :math:`|r| \ge \tau_{\text{sat}}` left unclamped. For stateful motors, this clamp applies only to the current used
+   for thermal dissipation, not to the current state in ``mjData.act``.
    (see `tech note <_static/dcmotor.pdf>`__, Sections 1.3 and 2.3)
 
 .. _actuator-dcmotor-saturation:
@@ -8019,12 +8108,36 @@ This element has the following custom attributes in addition to the common attri
 :at:`saturation`: :at-val:`real(3), "0 0 0"`
    Limits on the actuator, defined as :at:`saturation` = ":at-val:`torque` :at-val:`current`
    :at-val:`current_rate`". :at-val:`torque` and :at-val:`current` are alternative specifications of the maximum
-   continuous torque: if :at-val:`current` is given, :at-val:`torque` :math:`= K \cdot` :at-val:`current`; if both are
-   given, :at-val:`torque` takes precedence. Sets :at:`forcerange` to [:math:`-\tau_{\max},\, \tau_{\max}`].
+   continuous torque: if :at-val:`current` (:math:`i_{\max}`) is given and :at-val:`torque` is 0, then
+   :math:`\tau_{\max} = K i_{\max}`, or :math:`\tau_{\text{sat}} \tanh(K i_{\max} / \tau_{\text{sat}})` when
+   :ref:`ironsat<actuator-dcmotor-ironsat>` is positive. If both are given, :at-val:`torque` takes precedence (when
+   :math:`\tau_{\max} \ge \tau_{\text{sat}} > 0`, the clamp does not bind). Sets :at:`forcerange` to
+   [:math:`-\tau_{\max},\, \tau_{\max}`].
    An authored :at:`saturation` clears any inherited :at:`forcerange` before applying these limits.
    :at-val:`current_rate` sets the maximum rate of change of current :math:`(di/dt)_{\max}` (requires
    :ref:`inductance<actuator-dcmotor-inductance>`). A value of 0 (the default) for any sub-value disables the respective
    limit. (see `tech note <_static/dcmotor.pdf>`__, Section 2)
+
+.. _actuator-dcmotor-ironsat:
+
+:at:`ironsat`: :at-val:`real, "0"`
+   Magnetic (iron) saturation torque :math:`\tau_{\text{sat}}` (N·m for rotary, N for linear). Must be non-negative;
+   0 (the default) disables saturation. When positive, the engine applies
+   :math:`\tau_e = \tau_{\text{sat}} \tanh(K i / \tau_{\text{sat}})` to the linear electrical torque, :math:`K i`
+   (stateful) or :math:`(K/R)(v - K\omega)` (stateless), before :ref:`forcerange<actuator-general-forcerange>` and
+   tendon :ref:`actuatorfrcrange<tendon-spatial-actuatorfrcrange>` clamping, and before cogging and LuGre friction.
+   Stored in ``gainprm[8]`` with no new activation state. It can be changed at runtime, though :at:`forcerange` is not
+   recomputed after compilation.
+
+   If a datasheet quotes peak torque :math:`T_{\text{peak}}` at 20% linearity deviation, set
+   :math:`\tau_{\text{sat}} \approx 1.41\, T_{\text{peak}}` (since :math:`\tanh(u)/u = 0.8` at
+   :math:`u \approx 0.888`). At 20% rolloff, true :math:`i^2 R` heating is :math:`1/0.8^2 \approx 1.56\times` higher
+   (+56%) than a scaled-down linear current predicts (64% of true heating). The setpoint
+   :ref:`controller<actuator-dcmotor-controller>` stays linear and does not invert the curve. Back-EMF stays at
+   :math:`K\omega` so the stateless voltage equation remains closed-form: motoring is dissipative
+   (:math:`i K \omega \ge \tau_e \omega`) and stateless shorted-terminal braking stays mechanically passive, while
+   during regeneration (:math:`i\omega < 0`) apparent electrical power :math:`|i K \omega|` exceeds absorbed shaft
+   power :math:`|\tau_e \omega|`. (see `tech note <_static/dcmotor.pdf>`__, Sections 1.1.2 and 2.1)
 
 .. _actuator-dcmotor-cogging:
 
@@ -8069,7 +8182,10 @@ This element has the following custom attributes in addition to the common attri
    :math:`\tau = k_p (u_{pos} - l) + k_d (u_{vel} - \dot{l}) + k_i x_I + u_{f\!f}` over the inputs present in the
    :ref:`input<actuator-dcmotor-input>` signature, absent setpoints being fixed at zero, and drives the voltage
    :math:`v = (R/K)\,\tau + K \dot{l}`, the second term compensating back-EMF as in a current-controlled driver:
-   commanded torque is delivered exactly until a limit is reached. Torque-space gains from datasheet voltage-space
+   commanded torque is delivered exactly until a limit is reached (at nominal temperature and without
+   :ref:`ironsat<actuator-dcmotor-ironsat>`). The map uses nameplate :math:`R` and linear :math:`K`, leaving thermal
+   resistance growth and magnetic saturation uncompensated and avoiding an :math:`\operatorname{atanh}` singularity.
+   Torque-space gains from datasheet voltage-space
    values are obtained by multiplying by :math:`K/R`. The integrator state
    :math:`x_I` accumulates position error and requires the ``pos`` input; controller gains require a controller
    input and a positive :ref:`motorconst<actuator-dcmotor-motorconst>`.
@@ -8164,11 +8280,13 @@ Associate this actuator with an :ref:`engine plugin<exPlugin>`. Either :at:`plug
 
 .. _actuator-plugin-armature:
 
+.. _actuator-plugin-efficiency:
+
 .. |actuator/plugin attrib list| replace::
    :at:`name`, :at:`class`, :at:`group`, :at:`delay`, :at:`actlimited`, :at:`ctrllimited`, :at:`forcelimited`,
    :at:`ctrlrange`, :at:`forcerange`, :at:`lengthrange`, :at:`gear`, :at:`cranklength`, :at:`joint`,
    :at:`jointinparent`, :at:`site`, :at:`tendon`, :at:`cranksite`, :at:`slidersite`, :at:`user`, :at:`actdim`,
-   :at:`dynprm`, :at:`actearly`, :at:`damping`, :at:`armature`
+   :at:`dynprm`, :at:`actearly`, :at:`damping`, :at:`armature`, :at:`efficiency`
 
 |actuator/plugin attrib list|
    Same as in actuator/ :ref:`general <actuator-general>`.
@@ -11566,6 +11684,8 @@ if omitted.
 
 .. _default-general-armature:
 
+.. _default-general-efficiency:
+
 .. _default-general-cranklength:
 
 .. _default-general-user:
@@ -11626,6 +11746,8 @@ if omitted.
 
 .. _default-motor-armature:
 
+.. _default-motor-efficiency:
+
 .. _default-motor-cranklength:
 
 .. _default-motor-user:
@@ -11667,6 +11789,8 @@ tendon, slidersite, cranksite.
 .. _default-position-damping:
 
 .. _default-position-armature:
+
+.. _default-position-efficiency:
 
 .. _default-position-cranklength:
 
@@ -11711,6 +11835,8 @@ refsite, tendon, slidersite, cranksite.
 
 .. _default-velocity-armature:
 
+.. _default-velocity-efficiency:
+
 .. _default-velocity-cranklength:
 
 .. _default-velocity-user:
@@ -11753,6 +11879,8 @@ refsite, tendon, slidersite, cranksite.
 .. _default-intvelocity-damping:
 
 .. _default-intvelocity-armature:
+
+.. _default-intvelocity-efficiency:
 
 .. _default-intvelocity-cranklength:
 
@@ -11802,6 +11930,8 @@ site, refsite, tendon, slidersite, cranksite.
 .. _default-pid-damping:
 
 .. _default-pid-armature:
+
+.. _default-pid-efficiency:
 
 .. _default-pid-cranklength:
 
@@ -11882,6 +12012,8 @@ All :ref:`orientation <actuator-orientation>` attributes are available here exce
 
 .. _default-damper-armature:
 
+.. _default-damper-efficiency:
+
 .. _default-damper-cranklength:
 
 .. _default-damper-user:
@@ -11918,6 +12050,8 @@ refsite, tendon, slidersite, cranksite.
 .. _default-cylinder-damping:
 
 .. _default-cylinder-armature:
+
+.. _default-cylinder-efficiency:
 
 .. _default-cylinder-cranklength:
 
@@ -11961,6 +12095,8 @@ refsite, tendon, slidersite, cranksite.
 .. _default-muscle-damping:
 
 .. _default-muscle-armature:
+
+.. _default-muscle-efficiency:
 
 .. _default-muscle-cranklength:
 
@@ -12037,6 +12173,8 @@ All :ref:`adhesion <actuator-adhesion>` attributes are available here except: na
 
 .. _default-dcmotor-armature:
 
+.. _default-dcmotor-efficiency:
+
 .. _default-dcmotor-cranklength:
 
 .. _default-dcmotor-user:
@@ -12056,6 +12194,8 @@ All :ref:`adhesion <actuator-adhesion>` attributes are available here except: na
 .. _default-dcmotor-nominal:
 
 .. _default-dcmotor-saturation:
+
+.. _default-dcmotor-ironsat:
 
 .. _default-dcmotor-inductance:
 

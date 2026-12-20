@@ -83,6 +83,8 @@
 \newcommand{\atIMAX}{\texttt{saturation:current}}
 \newcommand{\atVMAX}{\texttt{controller:Vmax}}
 \newcommand{\atCRATE}{\texttt{saturation:current\_rate}}
+\newcommand{\atIRONSAT}{\texttt{ironsat}}
+\newcommand{\atEFF}{\texttt{efficiency}}
 \newcommand{\atKP}{\texttt{controller:kp}}
 \newcommand{\atKI}{\texttt{controller:ki}}
 \newcommand{\atKD}{\texttt{controller:kd}}
@@ -113,7 +115,7 @@
 
 \maketitle
 
-\noindent We review DC motors and describe MuJoCo's \href{https://mujoco.readthedocs.io/en/stable/XMLreference.html#actuator-dcmotor}{\texttt{dcmotor} actuator}. The equations are derived for brushed motors but apply equally to brushless ones, where electronic commutation reduces to an equivalent circuit.
+\noindent We review DC motors and describe MuJoCo's \href{https://mujoco.readthedocs.io/en/stable/XMLreference.html#actuator-dcmotor}{\texttt{dcmotor} actuator}. The equations are derived for brushed motors but apply equally to brushless ones, where electronic commutation reduces to an equivalent circuit (\S\ref{sec:three_phase}).
 
 %=============================================================================
 % BACKGROUND
@@ -200,7 +202,7 @@ Fundamentally, both $K_t$ and $K_e$ arise from the same physical quantity: the m
   = \frac{\text{Newton} \cdot \text{meter}}{\text{Ampere}}
 \end{equation*}
 
-\noindent If these constants are the same, why have both? Two reasons. First, datasheets typically use mixed units ($K_e$ in RPM/V, $K_t$ in mN$\cdot$m/A), giving different values for the same physical quantity. Second, $K_t$ and $K_e$ are measured differently: $K_t$ by locking the rotor and measuring torque per Ampere; $K_e$ by spinning the rotor and measuring open-circuit Volts per radian/second. In the first case, high currents can lead to magnetic field saturation in the core, causing the effective $K_t$ to drop below $K_e$. The equality $K_e = K_t$ thus assumes $\Phi$ independent of $i$. We make this assumption for now and use a single motor constant $K \equiv K_t = K_e$ throughout the remainder of this document and internally in MuJoCo, but see note at end of \S\ref{sec:dcmotor}.
+\noindent If these constants are the same, why have both? Two reasons. First, datasheets typically use mixed units ($K_e$ in RPM/V, $K_t$ in mN$\cdot$m/A), giving different values for the same physical quantity. Second, $K_t$ and $K_e$ are measured differently: $K_t$ by locking the rotor and measuring torque per Ampere; $K_e$ by spinning the rotor and measuring open-circuit Volts per radian/second. In the first case, high currents can lead to magnetic field saturation in the core, causing the effective $K_t$ to drop below $K_e$. The equality $K_e = K_t$ thus assumes $\Phi$ independent of $i$. We use a single low-current motor constant $K \equiv K_t = K_e$ throughout the remainder of this document and internally in MuJoCo; high-current magnetic saturation is treated in \S\ref{sec:iron_sat} (see also \S\ref{sec:dcmotor}).
 
 \begin{figure}[H]
 \centering
@@ -330,6 +332,85 @@ Including the effects of winding inductance $L$ (Henry) means treating the curre
 The change in current is proportional to the voltage and negatively proportional to both the instantaneous current and the rotation velocity. The time constant of this ODE is $t_e = L/R$. If $t_e \ll \Delta t$ (the simulation timestep), the current equilibrates within a single step and the quasi-static approximation~\eqref{eq:torque_speed} is adequate.
 
 Motor drivers often impose a hard limit on $di/dt$ to protect windings and electronics, bounding the torque ramp rate to $K \cdot (di/dt)_{\max}$.
+
+%  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+\subsubsection{Magnetic Saturation}
+\label{sec:iron_sat}
+
+At high current, stator iron saturates and effective torque per ampere drops below the low-current constant $K$. A smooth, one-parameter model replaces the linear torque law~\eqref{eq:torque_law} with
+\begin{equation}
+  \tau_e = \tau_{\text{sat}} \tanh\!\left(\frac{K i}{\tau_{\text{sat}}}\right)
+  \label{eq:iron_sat}
+\end{equation}
+where $\tau_{\text{sat}} > 0$ is the asymptotic saturation torque (N$\cdot$m). The curve is odd and $C^\infty$, with initial slope $K$ and a cubic leading deviation from linearity (Figure~\ref{fig:ironsat}).
+
+When a datasheet specifies peak torque $T_{\text{peak}}$ at 20\% linearity deviation, $\tanh(u)/u = 0.8$ holds at $u = K i_{\text{peak}} / \tau_{\text{sat}} \approx 0.888$. This gives the rule of thumb $\tau_{\text{sat}} = T_{\text{peak}} / \tanh(u) \approx 1.41\, T_{\text{peak}}$.
+
+Scaling current down in a linear model to match $T_{\text{peak}}$ underestimates copper loss. At 20\% rolloff, the naive linear current is $0.8\, i_{\text{peak}}$, which yields only 64\% of the true $i^2 R$ heating. True Joule heating is $1/0.8^2 \approx 1.56\times$ higher (+56\%).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\pgfmathsetmacro{\upk}{0.888}
+\pgfmathsetmacro{\tpk}{0.7104}
+\begin{axis}[
+  width=0.9\columnwidth, height=0.55\columnwidth,
+  axis lines=left,
+  clip=false,
+  xlabel={$K i$}, ylabel={$\tau_e$},
+  xmin=0, xmax=2.35, ymin=0, ymax=1.22,
+  xtick={\tpk, \upk},
+  xticklabels={{}, {}},
+  ytick={\tpk, 1.0},
+  yticklabels={$T_{\text{peak}}$, $\tau_{\text{sat}}$},
+  tick style={thick},
+  every axis x label/.style={at={(ticklabel* cs:1)}, anchor=west},
+  every axis y label/.style={at={(ticklabel* cs:1)}, anchor=south},
+]
+\addplot[thick, dashed, gray, domain=0:1.15, samples=2] {x};
+\addplot[thick, dotted, gray] coordinates {(0, 1.0) (2.25, 1.0)};
+\addplot[thick, blue, domain=0:2.25, samples=120]
+  {(exp(2*x)-1)/(exp(2*x)+1)};
+\draw[thin, dashed, gray] (axis cs:0, \tpk) -- (axis cs:\upk, \tpk);
+\draw[thin, dashed, gray] (axis cs:\tpk, 0) -- (axis cs:\tpk, \tpk);
+\draw[thin, dashed, gray] (axis cs:\upk, 0) -- (axis cs:\upk, \tpk);
+\draw[<->, thin, gray] (axis cs:\upk, \tpk) -- (axis cs:\upk, \upk);
+\fill[blue] (axis cs:\upk, \tpk) circle (1.6pt);
+\fill[gray] (axis cs:\tpk, \tpk) circle (1.4pt);
+\node[font=\scriptsize, anchor=north east] at (axis cs:\tpk+0.03, -0.02)
+  {$0.8 K i_{\text{peak}}$};
+\node[font=\scriptsize, anchor=north west] at (axis cs:\upk-0.02, -0.02)
+  {$K i_{\text{peak}}$};
+\node[font=\scriptsize, text=gray, anchor=east] at (axis cs:0.68, 0.86)
+  {$-20\%$};
+\draw[->, thin, gray] (axis cs:0.69, 0.85) -- (axis cs:\upk-0.03, 0.80);
+\node[font=\scriptsize, text=gray, anchor=west] at (axis cs:1.14, 1.13)
+  {linear $K i$};
+\node[font=\scriptsize, text=blue!80!black, anchor=north] at (axis cs:1.72, 0.84)
+  {$\tau_{\text{sat}}\tanh(Ki/\tau_{\text{sat}})$};
+\end{axis}
+\end{tikzpicture}
+\caption{Magnetic saturation curve~\eqref{eq:iron_sat} compared with the linear torque law. At 20\% rolloff ($u \approx 0.888$), producing $T_{\text{peak}} \approx 0.71\,\tau_{\text{sat}}$ requires $i_{\text{peak}}$ rather than $0.8\,i_{\text{peak}}$.}
+\label{fig:ironsat}
+\end{figure}
+
+\noindent\textbf{Back-EMF approximation.}
+Keeping back-EMF at $K\omega$ rather than $(\tau_e(i)/i)\omega$ keeps the stateless voltage equation~\eqref{eq:voltage} closed-form and avoids an implicit nonlinear solve in $i$. During motoring ($i\omega > 0$), $i K \omega \ge \tau_e \omega$, so the gap is dissipative; stateless shorted-terminal braking ($v = 0$) also stays mechanically passive because $\tau_e \omega \le 0$. During regeneration ($i\omega < 0$), apparent electrical power $|i K \omega|$ exceeds absorbed shaft power $|\tau_e \omega|$. MuJoCo has no bus-energy state, so this discrepancy matters only if a user computes regenerated electrical power from $i$ and $K\omega$.
+
+%  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+\subsubsection{Three-Phase Equivalent}
+\label{sec:three_phase}
+
+Consider a balanced, star-connected three-phase motor operated with $i_d = 0$, terminal-to-terminal resistance $R_{TT} = 2 R_{\text{ph}}$, and terminal-to-terminal inductance $L_{TT} = 2 L_{\text{ph}}$. Let $i_q$ be the amplitude-invariant (peak) phase current, and let $K_t = \tfrac{3}{2} p \lambda_m$ be the torque constant referenced to $i_q$, for $p$ pole pairs and peak phase flux linkage $\lambda_m$ (divide an RMS-referenced $K_t$ by $\sqrt{2}$).
+
+Electrical power is $P_e = \tfrac{3}{2} v_q i_q$, and copper loss is $P = \tfrac{3}{2} R_{\text{ph}} i_q^2 = \tfrac{3}{4} R_{TT} i_q^2$. Multiplying the $q$-axis voltage equation $v_q = L_{\text{ph}} \dot{i}_q + R_{\text{ph}} i_q + p \lambda_m \omega$ by $\tfrac{3}{2}$ gives a DC-equivalent circuit with $P_e = V_{\text{eq}} i_q$ and $K_e = K_t$:
+\begin{equation}
+  R_{\text{eq}} = \tfrac{3}{4} R_{TT}, \qquad
+  L_{\text{eq}} = \tfrac{3}{4} L_{TT}, \qquad
+  V_{\text{eq}} = \tfrac{3}{2} v_q
+  \label{eq:three_phase}
+\end{equation}
+Note that $t_e = L_{\text{eq}}/R_{\text{eq}} = L_{TT}/R_{TT}$ is unchanged. Under space-vector PWM from a DC bus $V_{\text{dc}}$, the peak phase voltage is $V_{\text{ph,max}} = V_{\text{dc}}/\sqrt{3}$, so $V_{\text{eq,max}} = \tfrac{\sqrt{3}}{2} V_{\text{dc}} \approx 0.866\, V_{\text{dc}}$. This reduction omits the $d$-axis inductive drop $v_d = -p \omega L_q i_q$, which shrinks the high-speed, high-current torque limit on real PMAC drives (see \S\ref{sec:dcmotor}).
 
 % ---------------------------------------------------------------------------
 %  Mechanical Model
@@ -464,7 +545,76 @@ The clipping applies to the electrical torque (current limit), while both fricti
 \end{figure}
 
 \paragraph{Rotor Inertia and Gearing.}
-Every DC motor datasheet lists the rotor inertia $J_r$ (kg$\cdot$m$^2$). When a gear train with ratio $N$ is attached, the effective inertia reflected to the output shaft is $J_{\text{eff}} = J_r N^2$~\cite{tedrake2024}. Note that real gearboxes also introduce efficiency losses (typically 70--90\%), which reduce the transmitted torque by a multiplicative factor $\eta$, approximated by effectively reducing the motor constant $K_{\text{eff}} = \eta K$.
+Every DC motor datasheet lists the rotor inertia $J_r$ (kg$\cdot$m$^2$). When a gear train with ratio $N$ is attached, the effective inertia reflected to the output shaft is $J_{\text{eff}} = J_r N^2$~\cite{tedrake2024}.
+
+\paragraph{Gearbox Efficiency.}
+Real gearboxes introduce load-dependent mesh friction (typical efficiencies of 70--90\%) that opposes motion in both directions. Approximating this loss by scaling $K \to \eta K$ is incorrect: it raises the no-load speed $v/K$ by $1/\eta$ (corrupting back-EMF and $i^2 R$ heating at a given torque), and it weakens backdrive holding torque instead of raising it.
+
+Let $\tau_m$ be the motor torque reflected to the output shaft, $\omega$ the output velocity, $\eta_f \in (0, 1]$ the forward efficiency, and $\eta_b \in (0, 1]$ the backdrive efficiency. For $\tau_m > 0$, forward driving ($\omega > 0$) delivers $\tau_{\text{out}} = \eta_f \tau_m$, backdriving ($\omega < 0$) resists with $\tau_{\text{out}} = \tau_m / \eta_b$, and at rest $\tau_{\text{out}} \in [\eta_f \tau_m, \tau_m / \eta_b]$. Define the loss coefficients $\mu_f = 1 - \eta_f$ and $\mu_b = 1/\eta_b - 1$, together with
+\begin{align*}
+  \mu_{\text{avg}} &= \frac{\mu_f + \mu_b}{2} = \frac{1}{2}\!\left(\frac{1}{\eta_b} - \eta_f\right), \\
+  \mu_{\text{dif}} &= \frac{\mu_f - \mu_b}{2} = 1 - \frac{1}{2}\!\left(\frac{1}{\eta_b} + \eta_f\right).
+\end{align*}
+Both signs of $\tau_m$ then share one sliding law:
+\begin{align}
+  \tau_{\text{out}} &= \tau_m - \tau_f, \nonumber \\
+  \tau_f &= \mu_{\text{avg}} |\tau_m| \operatorname{sgn}(\omega) + \mu_{\text{dif}} \tau_m
+  \label{eq:efficiency}
+\end{align}
+Sliding is passive ($\tau_f \omega \ge 0$) for all $\eta_f, \eta_b \in (0, 1]$, since $\mu_f, \mu_b \ge 0$ (equivalently $|\mu_{\text{dif}}| \le \mu_{\text{avg}}$). Figure~\ref{fig:efficiency_envelope} shows how Eq.~\eqref{eq:efficiency} warps the four-quadrant torque-speed envelope while leaving the no-load speed $\pm\omega_0$ fixed.
+
+Two common friction fits map directly to $(\eta_f, \eta_b)$. A load-referenced law $\tau_m = \tau_{\text{load}} \pm b |\tau_{\text{load}}|$ with $0 \le b < 1$ gives $\eta_f = 1/(1+b)$ and $\eta_b = 1 - b = 2 - 1/\eta_f$, the small-angle inclined-plane relation (valid for $\eta_f > 0.5$). A symmetric motor-torque loss $\mu_f = \mu_b = \mu \in [0, 1)$ gives $\eta_f = 1 - \mu$ and $\eta_b = 1/(1+\mu)$, which implies $\eta_b > \eta_f$ whenever $\mu > 0$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\pgfmathsetmacro{\taus}{1.3}
+\pgfmathsetmacro{\wz}{1.0}
+\pgfmathsetmacro{\taumax}{0.7}
+\pgfmathsetmacro{\etaf}{0.7}
+\pgfmathsetmacro{\etab}{0.6}
+\pgfmathsetmacro{\slope}{\taus/\wz}
+\pgfmathsetmacro{\wcu}{(\taus-\taumax)/\slope}
+\pgfmathsetmacro{\wcl}{(\taus+\taumax)/\slope}
+\pgfmathsetmacro{\tf}{\etaf*\taumax}
+\pgfmathsetmacro{\tb}{\taumax/\etab}
+\begin{axis}[
+  width=0.9\columnwidth, height=0.6\columnwidth,
+  axis lines=middle,
+  xlabel={$\omega$}, ylabel={$\tau_{\text{out}}$},
+  xmin=-1.75, xmax=1.75, ymin=-1.45, ymax=1.45,
+  xtick={-\wz, \wz}, xticklabels={{}, {}},
+  ytick=\empty,
+  tick style={thick},
+  every axis x label/.style={at={(ticklabel* cs:1)}, anchor=west},
+  every axis y label/.style={at={(ticklabel* cs:1)}, anchor=south},
+]
+\addplot[thick, dashed, gray] coordinates
+  {(-\wcl, \taumax) (\wcu, \taumax) (\wcl, -\taumax) (-\wcu, -\taumax)
+   (-\wcl, \taumax)};
+\fill[blue, opacity=0.08]
+  (0, \tb) -- (-\wcl, \tb) -- (-\wz, 0) -- (-\wcu, -\tf) -- (0, -\tf)
+  -- (0, -\tb) -- (\wcl, -\tb) -- (\wz, 0) -- (\wcu, \tf) -- (0, \tf) -- cycle;
+\addplot[thick, blue] coordinates
+  {(0, \tb) (-\wcl, \tb) (-\wz, 0) (-\wcu, -\tf) (0, -\tf)
+   (0, -\tb) (\wcl, -\tb) (\wz, 0) (\wcu, \tf) (0, \tf) (0, \tb)};
+\node[font=\scriptsize, anchor=south] at (axis cs:-0.78, \tb)
+  {$\tau_{\max}/\eta_b$};
+\node[font=\scriptsize, anchor=north west] at (axis cs:0.02, \tf-0.01)
+  {$\eta_f \tau_{\max}$};
+\node[font=\scriptsize, text=gray, anchor=south west] at (axis cs:0.48, \taumax-0.02)
+  {ideal};
+\node[font=\scriptsize, anchor=south west] at (axis cs:\wz+0.02, 0.02)
+  {$\omega_0$};
+\node[font=\scriptsize, anchor=north east] at (axis cs:-\wz-0.02, -0.02)
+  {$-\omega_0$};
+\node[font=\scriptsize, anchor=north] at (axis cs:0.78, -\tb)
+  {$-\tau_{\max}/\eta_b$};
+\end{axis}
+\end{tikzpicture}
+\caption{Four-quadrant torque-speed envelope with gearbox efficiency~\eqref{eq:efficiency} ($\eta_f = 0.7$, $\eta_b = 0.6$, $\tau_c = 0$), plotted against the ideal envelope (dashed, $\eta_f = \eta_b = 1$). Driving quadrants shrink by $\eta_f$, backdriving quadrants expand by $1/\eta_b$, and $\pm\omega_0$ remain fixed.}
+\label{fig:efficiency_envelope}
+\end{figure}
 
 \paragraph{Cogging Torque.}
 Brushless DC motors exhibit \emph{cogging torque}: a position-dependent torque ripple caused by the interaction between permanent magnets and stator slots. It can be modeled as a periodic bias:
@@ -489,7 +639,7 @@ $\omega_0$ & No-load speed &
   $\omega_0 = v\,K / (K^2 + R\,B)$ \\
 $J_r$ & Rotor inertia & units: kg$\cdot$m$^2$ \\
 $N$ & Gear ratio & $J_{\text{eff}} = J_r N^2$ \\
-$\eta$ & Gearbox efficiency & $K' = \eta \, K$ \\
+$\eta_f, \eta_b$ & Gearbox efficiency & forward, backdrive $\in (0, 1]$ \\
 $A$ & Cogging amplitude & $\tau_{\text{cog}} = A\sin(N_p\theta + \phi)$ \\
 $N_p$ & Cogging periodicity & poles $\times$ slots/pole \\
 $\phi$ & Cogging phase & offset \\
@@ -747,7 +897,7 @@ with exponent $\gamma$ typically 1 or 2. In steady state, $\tau_{ss}(\omega) = -
 \label{fig:stribeck}
 \end{figure}
 
-\noindent The Dahl model is recovered by setting $g(\omega) = \tau_c$ and $\sigma_1 = \sigma_2 = 0$. Linearizing around $\omega = z = 0$ gives second-order dynamics $J\ddot{\theta} - (\sigma_1 + \sigma_2)\dot{\theta} - \sigma_0 \theta = \tau$ (applied torque): a spring-damper with natural frequency $\omega_n = \sqrt{\sigma_0/J}$, critically damped when $\sigma_1 = 2\sqrt{J\sigma_0}$.
+\noindent The Dahl model is recovered by setting $g(\omega) = \tau_c$ and $\sigma_1 = \sigma_2 = 0$. Linearizing around $\omega = z = 0$ gives second-order dynamics $J\ddot{\theta} + (\sigma_1 + \sigma_2)\dot{\theta} + \sigma_0 \theta = \tau$ (applied torque): a spring-damper with natural frequency $\omega_n = \sqrt{\sigma_0/J}$, critically damped when $\sigma_1 = 2\sqrt{J\sigma_0}$.
 
 The LuGre model can be shown to be input-strictly-passive (the map $\omega \mapsto -\tau$ dissipates energy) provided $\sigma_2 > \sigma_1 (\tau_s - \tau_c)/\tau_c$. This passivity condition limits $\sigma_1$ and can lead to underdamped micro-dynamics, motivating the following extension.
 
@@ -805,11 +955,13 @@ Attribute & Size & Description \\
 \texttt{inductance} & 2 & Electrical dynamics ($L, t_e$) \\
 \texttt{thermal}    & 6 & Thermal model ($R_T, C, t_T, \alpha, T_0, T_a$) \\
 \texttt{saturation} & 3 & Limits ($\tau_{\max}, i_{\max}, (di{/}dt)_{\max}$) \\
+\texttt{ironsat}    & 1 & Magnetic saturation torque $\tau_{\text{sat}}$ \\
 \midrule
 \texttt{cogging}    & 3 & Cogging torque ($A, N_p, \phi$) \\
 \texttt{lugre}      & 5 & LuGre friction ($\sigma_0, \sigma_1, \tau_c, \tau_s, \omega_s$) \\
 \texttt{damping}    & 3 & Viscous damping coefficients \\
 \texttt{armature}   & 1 & Armature inertia \\
+\texttt{efficiency} & 2 & Forward, backdrive efficiency ($\eta_f, \eta_b$) \\
 \midrule
 \texttt{input}      & string & Input block: subset of \texttt{pos vel ff voltage}, or \texttt{none} \\
 \texttt{controller} & 6 & Gains, slew, and voltage saturation ($k_p, k_i, k_d, s, I_{\max}, v_{\max}$) \\
@@ -825,7 +977,7 @@ Attribute & Size & Description \\
 \subsection{Stateless DC Motor}
 \label{sec:dcmotor}
 
-The output torque of the stateless motor follows Eq.~\eqref{eq:saturation}, mapping physical parameters to the underlying affine model. The three core parameters are the effective motor constant $K$, resistance $R$, and maximum torque $\tau_{\max}$.
+The output torque of the stateless motor follows Eq.~\eqref{eq:saturation} (with optional magnetic saturation~\eqref{eq:iron_sat}), mapping physical parameters to the underlying model. The three core parameters are the effective motor constant $K$, resistance $R$, and maximum torque $\tau_{\max}$.
 They are stored in \texttt{mjModel} as follows:
 
 \begin{table}[H]
@@ -867,7 +1019,6 @@ Attribute & Symbol & Units \\
 
 \noindent The attribute \atK{} has two sub-attributes, \texttt{Kt} and \texttt{Ke}. If both are positive, $K = \sqrt{K_t K_e}$ (preserving power balance $K^2 = K_t K_e$). If only one is positive, $K$ equals that value.
 
-\pagebreak
 \noindent The following attribute combinations are supported:
 \begin{enumerate}[itemsep=2pt, parsep=0pt, topsep=2pt]
   \item Effective motor constant $K$, one of:
@@ -888,6 +1039,11 @@ Attribute & Symbol & Units \\
 \end{enumerate}
 
 \noindent \atIMAX{} corresponds to the continuous (thermal) current limit. Peak current behavior can be approximated with the thermal model (\S\ref{sec:temperature_impl}).
+
+\paragraph{Magnetic Saturation.}
+Setting the non-negative attribute \atIRONSAT{} to $\tau_{\text{sat}} > 0$ (default 0, disabled; N$\cdot$m for rotary, N for linear) enables Eq.~\eqref{eq:iron_sat}. The engine applies $\tau_{\text{sat}} \tanh(\cdot / \tau_{\text{sat}})$ to the linear electrical torque, $K i$ when stateful or $(K/R)(v - K\omega)$ when stateless, before clamping against \texttt{forcerange} and \texttt{tendon\_actfrcrange}, and before adding cogging or LuGre friction. It is stored in \texttt{gainprm[8]} and adds no activation state.
+
+When \atIMAX{} ($i_{\max}$) is given and \atTMAX{} is zero, the compiler sets \texttt{forcerange} to $\pm \tau_{\text{sat}} \tanh(K i_{\max} / \tau_{\text{sat}})$. When \atTMAX{} is given, it takes precedence; if $\tau_{\max} \ge \tau_{\text{sat}}$, the clamp does not bind. Back-EMF stays $K\omega$ (\S\ref{sec:iron_sat}), and the setpoint controller stays linear (\S\ref{sec:setpoint_mode}).
 
 \paragraph{Rotor Inertia and Gearing.} To model rotor inertia with a gear train, set the actuator's \texttt{armature} $= J_r$ and \texttt{gear} $= N$. Actuator-level \texttt{armature} automatically scales the inertia by $N^2$ to reflect $J_{\text{eff}}$ to the output shaft.
 
@@ -938,13 +1094,31 @@ $\tau_{\max}$ & \atTMAX{} & \texttt{effort\_limit} \\
 
 \noindent Isaac Lab does not expose electrical parameters. To reproduce the same torque-speed envelope, set \atVM{} to any positive value (e.g.,~\texttt{1}) and \texttt{ctrlrange} to $\pm$\,that value (e.g., \texttt{"-1 1"}).
 
-\paragraph{Gearbox Efficiency.} Gearbox efficiency $\eta$ is not a separate attribute. To account for transmission losses, reduce the motor constant: $K \rightarrow \eta K$. This correctly reduces forward torque transmission.
+\paragraph{Gearbox Efficiency.}
+The dimensionless \atEFF{} attribute specifies $(\eta_f, \eta_b) \in (0, 1]^2$ (default \texttt{"1 1"}) on all actuators that accept \texttt{damping} and \texttt{armature}, stored in \texttt{actuator\_efficiency}. A single value sets $\eta_b = \eta_f$ (not $1$). It supports 1-DOF joints (\texttt{hinge}, \texttt{slide}) via \texttt{joint} or \texttt{jointinparent} and \texttt{tendon} transmissions; values below 1 are rejected on \texttt{ball}, \texttt{free}, \texttt{site}, \texttt{slider-crank}, and \texttt{body} transmissions. Use \atEFF{} instead of scaling $K \to \eta K$, which breaks both back-EMF and backdriving (\S\ref{sec:mechanical}).
+
+For each actuator, the target-side force is $\tau_m = N f_{\text{act}}$, where $f_{\text{act}}$ is \texttt{d->actuator\_force} and $N$ is \texttt{gear[0]}. This definition is uniform across all actuators, including \texttt{dcmotor}, and \texttt{actuator\_force} remains the unshifted actuator force. Multiple actuators on the same joint or tendon sum their contributions, so a split \texttt{position} and \texttt{velocity} pair should be replaced by a single \texttt{pid} or \texttt{dcmotor}.
+
+After actuation, the engine adds $\mu_{\text{avg}} |\tau_m|$ each step to the target's static \texttt{frictionloss} $\tau_c$ inside \texttt{d->efc\_frictionloss}. This leaves \texttt{mjModel} untouched, adds no activation state, and adds no extra constraint row when $\tau_c > 0$. Asymmetry is solved as a translated symmetric friction box with midpoint shift $s = \mu_{\text{dif}} \tau_m$ (subtracted from the driving force during the solve) and a matching reference-acceleration offset $a_{\text{ref}} \to a_{\text{ref}} + R s$, where $R$ here denotes the constraint row's regularizer (not winding resistance). With $D = R^{-1}$ and residual $r = J a - a_{\text{ref}}$, the net friction force is
+\begin{equation}
+  f_{\text{total}} = \operatorname{clip}(-D r,\; -f_-,\; +f_+)
+  \label{eq:eff_box}
+\end{equation}
+where $(f_-, f_+) = (\tau_c + \mu_f |\tau_m|,\, \tau_c + \mu_b |\tau_m|)$ for $\tau_m > 0$, and the two bounds swap for $\tau_m < 0$. The soft quadratic zone stays centered at zero force and strictly passive. With \texttt{noslip\_iterations} (both the default dual pass and \texttt{primalnoslip}), the $R s$ offset is removed from the no-slip target so holding joints do not creep. Setting \texttt{mjDSBL\_FRICTIONLOSS} disables both the added bound and the shift.
+
+Because \texttt{efc\_frictionloss} uses start-of-step $\tau_m$, velocity feedback $k_d$ (including back-EMF $K^2/R$) lags by one step in the bound. In a 1-DOF sliding backdrive step under \texttt{implicitfast} with the midpoint shift $1 - \mu_{\text{dif}}$ included in the implicit velocity derivative, the velocity amplification factor is
+\begin{equation*}
+  \rho = \frac{M - \Delta t\,\mu_{\text{avg}} k_d}{M + \Delta t\,(1 - \mu_{\text{dif}}) k_d}
+\end{equation*}
+Since $(1 - \mu_{\text{dif}}) - \mu_{\text{avg}} = \eta_f > 0$, $|\rho| < 1$ holds for all $\Delta t > 0$ and $k_d > 0$, though $\rho$ turns negative (damped oscillation) once $\Delta t\,\mu_{\text{avg}} k_d > M$. Position stiffness $k_p$ stays explicit in \texttt{implicitfast}, so effective backdrive stiffness rises by $1/\eta_b$ and tightens the explicit-spring timestep limit by $\sqrt{\eta_b}$.
+
+The model uses actuator force $\tau_m$ only, not external load or rotor inertial torque $J_r \ddot{\theta}$. At $\tau_m = 0$, only static \texttt{frictionloss} remains, so it cannot model self-locking (non-backdrivable) gears with $\eta_f \le 0.5$ or off-axis bearing friction; models that include external load, such as BAM~\cite{duclusaud2025}, avoid that limit by lagging constraint forces across steps. Passive \texttt{body/gravcomp} does not enter \texttt{actuator\_force}, so gravity compensation must enter \texttt{actuator\_force} (for example via feedforward) to contribute to load-dependent friction. In \texttt{mj\_inverse}, \texttt{d->actuator\_force} is read as an input (the same contract as capstan friction); standalone inverse dynamics with zero \texttt{actuator\_force} sees only static \texttt{frictionloss}.
 
 \paragraph{Computed parameters.}
 Several derived quantities that appear on datasheets can be computed and used to cross-check the parameterization. The torque-speed gradient $\partial\omega/\partial\tau = -R/K^2$ gives the slope of the torque-speed line (Table~\ref{tab:electromech_constants}). The mechanical time constant $t_m = R\,J/K^2$ is the time for the motor to reach 63\% of its no-load speed under a voltage step, where $J$ is the rotor inertia (\texttt{armature}). The nominal (continuous) torque is $\tau_n = K \cdot i_{\max}$. The no-load current $i_0$ can be computed from Eq.~\eqref{eq:noload} given known friction parameters. See Table~\ref{tab:datasheet}.
 
 \paragraph{Not modeled:}
-Nonlinear torque constant $K_t(i)$. Separate $K_t$ and $K_e$ values are accepted via \atKt{} and \atKe{} but collapsed to a single effective $K = \sqrt{K_t K_e}$.
+Separate $K_t$ and $K_e$ values are accepted via \atKt{} and \atKe{} but still collapse to a single effective $K = \sqrt{K_t K_e}$, and back-EMF stays at $K\omega$ (independent of current) when \atIRONSAT{} is active. Three-phase PMAC inductive voltage-ellipse limits and field weakening are not modeled, nor are self-locking gearboxes or off-axis bearing friction.
 
 
 % ---------------------------------------------------------------------------
@@ -1011,6 +1185,9 @@ Attribute & Symbol & Units \\
 \noindent Any two of \atRT{}, \atTC{} and \atTT{} determine the third. If all three
 are given, the capacitance is taken as $C = t_T / R_T$.
 
+\paragraph{Joule heating and current clamping.}
+The thermal dynamics compute $P = i^2 R(T)$ from the true electrical current $i$ (before the \atIRONSAT{} $\tanh$ curve), with $R(T)$ floored at \texttt{mjMINVAL}. When the actuator is force-limited (\texttt{forcelimited}) and $K > 0$, the current used for thermal dissipation is clamped to the range implied by \texttt{forcerange} $[\tau_{\min}, \tau_{\max}]$. Without \atIRONSAT{}, that range is $[\tau_{\min}/K, \tau_{\max}/K]$. With $\tau_{\text{sat}} > 0$, each bound $r$ satisfying $|r| < \tau_{\text{sat}}$ maps to $(\tau_{\text{sat}}/K)\operatorname{atanh}(r/\tau_{\text{sat}})$, and a side with $|r| \ge \tau_{\text{sat}}$ is left unclamped. For stateful motors, this clamp applies only to the current used for thermal dissipation, not to the integrated current state in \texttt{d->act}.
+
 \paragraph{Not modeled:}
 Iron losses (\S\ref{sec:thermal_losses}), magnet flux derating (\S\ref{sec:magnet_derating}), and thermal current derating (\S\ref{sec:thermal_derating}). Only copper losses ($i^2 R$) drive the thermal model; $K$ is treated as temperature-independent.
 
@@ -1031,7 +1208,7 @@ Under a zero-order hold assumption ($\omega$ constant over the timestep), the li
     + \frac{b(e^{a \Delta t} - 1)}{a} \, \omega
   \label{eq:zoh}
 \end{equation}
-reducing to $z_{k+1} = z_k + b\omega\Delta t$ in the limit $a \to 0$. This integration is unconditionally stable for any $\Delta t$.
+reducing to $z_{k+1} = z_k + b\omega\Delta t$ in the limit $a \to 0$. This integration is unconditionally stable for any $\Delta t$ for the decoupled bristle ODE at fixed $\omega$, not for the coupled $(z, \omega)$ mechanical system.
 
 \begin{table}[H]
 \centering
@@ -1053,7 +1230,6 @@ Attribute & Symbol & Units \\
 \noindent\textbf{Not modeled:}
 Velocity-dependent bristle damping $\sigma_1(\omega)$ (\S\ref{sec:vel_damping}), a constant $\sigma_1$ is used. The Stribeck exponent is not exposed and fixed at $\gamma = 2$.
 
-\newpage
 % ---------------------------------------------------------------------------
 %  PID Controller
 % ---------------------------------------------------------------------------
@@ -1142,9 +1318,9 @@ zero. The controller commands a torque and converts it to drive voltage:
 \end{align}
 where the second term of \eqref{eq:torque_to_voltage} compensates back-EMF, as the
 current loop of a real torque-mode driver does: commanded torque is delivered {\em
-exactly} until a limit binds, and the torque-speed envelope emerges from voltage
-saturation (\S\ref{sec:voltage_saturation}). The map uses the nameplate $R$; thermal
-resistance growth (\S\ref{sec:resistance_temperature}) is not compensated. The
+exactly} at nominal temperature and without magnetic saturation until a limit binds, and the torque-speed envelope emerges from voltage
+saturation (\S\ref{sec:voltage_saturation}). The map uses the nameplate $R_0$ and linear $K$: neither thermal
+resistance growth (\S\ref{sec:resistance_temperature}) nor magnetic saturation (\S\ref{sec:iron_sat}) is compensated. Keeping \eqref{eq:torque_to_voltage} uninverted avoids an $\operatorname{atanh}$ singularity when $|\tau| \ge \tau_{\text{sat}}$. The
 integrator state accumulates the position error, $\dot x_I = \theta^* - \theta$,
 subject to anti-windup (\S\ref{sec:anti_windup}). When $k_i = 0$, no integral state
 is added and the controller reduces to PD; when $k_p = k_i = 0$, it is a pure
@@ -1223,8 +1399,6 @@ Attribute & Symbol & Units \\
 \end{table}
 
 % ---------------------------------------------------------------------------
-\vfill\newpage
-
 %  Low-Level Semantics
 % ---------------------------------------------------------------------------
 \subsection{Low-Level Semantics}
@@ -1235,6 +1409,8 @@ The \texttt{dcmotor} actuator uses the enum value types \texttt{mjGAIN\_DCMOTOR}
 \begin{table}[H]
 \centering
 \footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{0.95}
 \begin{tabular}{@{}llll@{}}
 \toprule
 Array & Index & Symbol & Description \\
@@ -1247,7 +1423,8 @@ Array & Index & Symbol & Description \\
 & 5 & $k_i$ & Controller integral gain \\
 & 6 & $k_d$ & Controller derivative gain \\
 & 7 & $v_{\max}$ & Voltage saturation (V) \\
-& 8 & --- & Reserved \\
+& 8 & $\tau_{\text{sat}}$ & Iron saturation torque (N$\cdot$m) \\
+& 9 & --- & Reserved \\
 \midrule
 \texttt{dynprm} & 0 & $t_e$ & Electrical time constant (s) \\
 & 1 & $(di{/}dt)_{\max}$ & Current rate limit (A/s) \\
@@ -1258,6 +1435,7 @@ Array & Index & Symbol & Description \\
 & 6 & $\sigma_1$ & LuGre bristle damping \\
 & 7 & $s$ & Controller slew rate \\
 & 8 & $I_{\max}$ & Integral limit (anti-windup) \\
+& 9 & --- & Reserved \\
 \midrule
 \texttt{biasprm} & 0 & $A$ & Cogging amplitude (N$\cdot$m) \\
 & 1 & $N_p$ & Cogging periodicity \\
@@ -1265,6 +1443,7 @@ Array & Index & Symbol & Description \\
 & 3 & $\tau_c$ & LuGre Coulomb fric. (N$\cdot$m) \\
 & 4 & $\tau_s$ & LuGre static fric. (N$\cdot$m) \\
 & 5 & $\omega_s$ & Stribeck velocity (rad/s) \\
+& 6--9 & --- & Reserved \\
 \midrule
 \texttt{forcerange} & 0 & $-\tau_{\max}$ & Minimum torque (N$\cdot$m) \\
 & 1 & $\tau_{\max}$ & Maximum torque (N$\cdot$m) \\
@@ -1274,6 +1453,9 @@ Array & Index & Symbol & Description \\
 & 2 & $B_3$ & Cubic \\
 \midrule
 \texttt{armature} & 0 & $J_r$ & Actuator armature \\
+\midrule
+\texttt{efficiency} & 0 & $\eta_f$ & Forward efficiency \\
+& 1 & $\eta_b$ & Backdrive efficiency \\
 \midrule
 \texttt{gear} & 0 & $N$ & Gear ratio \\
 \midrule
@@ -1303,6 +1485,8 @@ $t_e$ & \texttt{dynprm[0]} & $i$ & winding current \\
 \caption{Compile-time state switches, allocated in \texttt{act} in the order shown. Do not toggle between zero and positive at runtime.}
 \end{table}
 
+\noindent Two additional parameters have runtime caveats. Changing \atIRONSAT{} (\texttt{gainprm[8]}) is safe at runtime, though \texttt{forcerange} is not recomputed from a compiled \atIMAX{}. Changing \texttt{actuator\_efficiency} within $(0, 1)$ takes effect immediately, while toggling an actuator between $1$ and a value below $1$ requires calling \texttt{mj\_setConst} to update \texttt{jnt\_actuatorid}, \texttt{tendon\_actuatorid}, and \texttt{flg\_efficiency}.
+
 
 \onecolumn
 %=============================================================================
@@ -1316,6 +1500,7 @@ Table~\ref{tab:datasheet} maps commercial motor datasheet specifications to attr
 \begin{table}[H]
 \centering
 \small
+\renewcommand{\arraystretch}{0.95}
 \begin{tabular}{@{}lllll@{}}
 \toprule
 Specification & Symbol & Formula / Note & Datasheet Symbol & Attribute \\
@@ -1330,12 +1515,13 @@ Stall Torque & $\tau_0$ & $\tau_0 = K v_n / R$ & MH, Ts & \atSTALL{} \\
 Stall Current & $i_s$ & Max.\ possible: $i_s = v_n / R$ & IA & \\
 Nominal Current & $i_{\max}$ & Thermal limit (continuous) & Ic, IN & \atIMAX{} \\
 Peak Current & $i_{\text{peak}}$ & Short-term limit & Ipk & \\
+Iron Saturation & $\tau_{\text{sat}}$ & $\approx 1.41\, T_{\text{peak}}$ at 20\% rolloff & --- & \atIRONSAT{} \\
 \midrule
 Coulomb Friction & $\tau_c$ & Dry friction opposing motion & $T_f$ & \texttt{frictionloss} (joint)\\
 Viscous Friction & $B$ & Drag $\propto \omega$ & $C_v$ & \texttt{damping} \\
 Rotor Inertia & $J_r$ & Reflected: $J_{\text{eff}} = J_r N^2$ & J, Jm & \texttt{armature} \\
 Gear Ratio & $N$ & Reduction ratio & $N$, $i$ & \texttt{gear} \\
-Gearbox Efficiency & $\eta$ & Fold into $K$: use $\eta K$ & $\eta$ & \\
+Gearbox Efficiency & $\eta_f, \eta_b$ & Forward, backdrive $\in (0, 1]$ & $\eta$ & \atEFF{} \\
 Cogging Amplitude & $A$ & Peak cogging torque & --- & \atCOGA{} \\
 Cogging Periodicity & $N_p$ & Poles $\times$ slots/pole & --- & \atCOGP{} \\
 \midrule
@@ -1360,7 +1546,7 @@ Res.\ Temp.\ Coeff. & $\alpha$ & $\approx 0.0039\, \text{K}^{-1}$ (copper) & $\a
 \label{tab:datasheet}
 \end{table}
 
-\small
+\footnotesize
 \bibliographystyle{ieeetr}
 \bibliography{refs}
 
