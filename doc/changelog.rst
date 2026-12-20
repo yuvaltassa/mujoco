@@ -77,6 +77,35 @@ Compiler
      :class: only-dark
      :target: https://github.com/google-deepmind/mujoco/blob/main/model/texture/procedural_builtins.xml
 
+Actuation
+^^^^^^^^^
+.. admonition:: Breaking API changes
+   :class: attention
+
+   - Added a trailing ``double ironsat`` parameter to :ref:`mjs_setToDCMotor` for magnetic saturation on
+     :ref:`dcmotor<actuator-dcmotor>` actuators. In Python, ``MjsActuator.set_to_dcmotor`` adds a defaulted
+     ``ironsat=0.0`` argument and stays backward-compatible.
+
+     **Migration:** Pass ``0`` (or the desired saturation torque) as the final argument to :ref:`mjs_setToDCMotor` in C
+     and C++ callers. Python callers need no change.
+
+- Added the :ref:`efficiency<actuator-general-efficiency>` attribute (``mjModel.actuator_efficiency``,
+  ``mjModel.flg_efficiency``, ``mjsActuator.efficiency``, default ``"1 1"``) for asymmetric,
+  actuator-force-proportional gearbox friction on 1-DOF joint (``hinge``, ``slide``) and ``tendon`` transmissions
+  across the CPU engine, MJX, and MuJoCo Warp (:issue:`3528`). It takes forward and backdrive efficiencies in
+  :math:`(0, 1]` (at least ``mjMINVAL``; a single value sets both) and solves a translated friction-loss box in
+  ``mjData.efc_frictionloss`` without adding activation state or mutating :ref:`mjModel`; see
+  :ref:`Actuator efficiency<soEfficiency>`. Toggling an actuator between 1 and a value below 1 at runtime requires
+  :ref:`mj_setConst`, and :ref:`mj_inverse` reads ``mjData.actuator_force`` as an input.
+- Added :ref:`ironsat<actuator-dcmotor-ironsat>` on :ref:`dcmotor<actuator-dcmotor>` (stored in ``gainprm[8]``, default
+  ``"0"``) in the CPU engine and MuJoCo Warp to model magnetic saturation via
+  :math:`\tau_e = \tau_{\text{sat}} \tanh(K i / \tau_{\text{sat}})` before force clamping while keeping true electrical
+  current for :math:`i^2 R` heating (:issue:`3528`). When :ref:`saturation<actuator-dcmotor-saturation>` specifies a
+  current limit without a torque limit, ``forcerange`` compiles to
+  :math:`\pm \tau_{\text{sat}} \tanh(K i_{\max} / \tau_{\text{sat}})`. Updated the
+  `DC motor technical note <_static/dcmotor.pdf>`__ with both features, a three-phase-to-DC-equivalent conversion note,
+  and corrected gearbox-efficiency guidance (replacing the previous :math:`K \to \eta K` advice).
+
 Rendering
 ^^^^^^^^^
 .. admonition:: Breaking API changes
@@ -152,6 +181,17 @@ System Identification
 
 Bug fixes
 ^^^^^^^^^
+- Fixed :ref:`dcmotor<actuator-dcmotor>` :ref:`thermal<actuator-dcmotor-thermal>` dissipation using unclamped current
+  when the actuator is force-limited in MuJoCo and MuJoCo Warp. Previously, :math:`i^2 R(T)` ignored ``forcerange``; it
+  now clamps the current used for Joule heating to the range implied by ``forcerange`` (via
+  :math:`\operatorname{atanh}` when :ref:`ironsat<actuator-dcmotor-ironsat>` is active), so existing force-limited
+  thermal models can heat more slowly.
+- Fixed :ref:`dcmotor<actuator-dcmotor>` activation dynamics in MuJoCo and MuJoCo Warp to floor temperature-dependent
+  winding resistance :math:`R(T)` at ``mjMINVAL``. Previously, the thermal and current-state update omitted this floor,
+  unlike the force computation.
+- Fixed disabled :ref:`dcmotor<actuator-dcmotor>` actuators advancing their :ref:`LuGre<actuator-dcmotor-lugre>` bristle
+  state in MuJoCo and MuJoCo Warp. Previously, the bristle update read ``mjData.actuator_velocity`` directly and ignored
+  that the actuator was disabled.
 - Fixed precision loss in capsule--capsule and sphere--capsule collisions under large common translations in MuJoCo
   (especially ``mjUSESINGLE``) and MuJoCo Warp. Previously, closest points and segment endpoints were constructed in
   world coordinates, which could round away small gaps or overlaps and flip contact detection; closest points are now

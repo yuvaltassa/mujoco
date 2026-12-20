@@ -11785,6 +11785,10 @@ FUNCTIONS: Mapping[str, FunctionDecl] = dict([
                  name='ctrlspec',
                  type=ValueType(name='int'),
              ),
+             FunctionParameterDecl(
+                 name='ironsat',
+                 type=ValueType(name='double'),
+             ),
          ),
          doc='Set actuator to DC motor; return error if any.',
      )),

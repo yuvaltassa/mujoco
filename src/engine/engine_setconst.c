@@ -550,14 +550,21 @@ static void setFixed(mjModel* m, mjData* d) {
   }
   m->flg_adhesion = flg_adhesion;
 
-  // set jnt_actuatorid and tendon_actuatorid
+  // compute flg_efficiency and set jnt_actuatorid and tendon_actuatorid
+  mjtBool flg_efficiency = 0;
   mju_fillInt(m->jnt_actuatorid, -1, m->njnt);
   mju_fillInt(m->tendon_actuatorid, -1, m->ntendon);
   for (int i=0; i < m->nactuator; i++) {
-    // skip actuator with no damping and no armature
+    int has_eff = m->actuator_efficiency[2*i] < 1 || m->actuator_efficiency[2*i+1] < 1;
+    if (has_eff) {
+      flg_efficiency = 1;
+    }
+
+    // skip actuator with no damping, armature, or efficiency loss
     if (m->actuator_damping[i] == 0 &&
         mju_isZero(m->actuator_dampingpoly+mjNPOLY*i, mjNPOLY) &&
-        m->actuator_armature[i] == 0) {
+        m->actuator_armature[i] == 0 &&
+        !has_eff) {
       continue;
     }
 
@@ -572,6 +579,7 @@ static void setFixed(mjModel* m, mjData* d) {
       recordActuatorId(m->tendon_actuatorid + m->actuator_trnid[2*i], i);
     }
   }
+  m->flg_efficiency = flg_efficiency;
 
   // ----- tree related (dof_treeid already computed)
 

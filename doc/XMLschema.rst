@@ -2250,6 +2250,9 @@
                :ref:`armature<actuator-general-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-general-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-general-cranklength>`
 
             .. grid-item::
@@ -2364,6 +2367,9 @@
                :ref:`armature<actuator-motor-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-motor-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-motor-cranklength>`
 
             .. grid-item::
@@ -2440,6 +2446,9 @@
 
             .. grid-item::
                :ref:`armature<actuator-position-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<actuator-position-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<actuator-position-cranklength>`
@@ -2529,6 +2538,9 @@
                :ref:`armature<actuator-velocity-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-velocity-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-velocity-cranklength>`
 
             .. grid-item::
@@ -2614,6 +2626,9 @@
 
             .. grid-item::
                :ref:`armature<actuator-intvelocity-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<actuator-intvelocity-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<actuator-intvelocity-cranklength>`
@@ -2769,6 +2784,9 @@
                :ref:`armature<actuator-pid-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-pid-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-pid-cranklength>`
 
             .. grid-item::
@@ -2862,6 +2880,9 @@
                :ref:`armature<actuator-damper-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-damper-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-damper-cranklength>`
 
             .. grid-item::
@@ -2938,6 +2959,9 @@
 
             .. grid-item::
                :ref:`armature<actuator-cylinder-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<actuator-cylinder-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<actuator-cylinder-cranklength>`
@@ -3025,6 +3049,9 @@
 
             .. grid-item::
                :ref:`armature<actuator-muscle-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<actuator-muscle-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<actuator-muscle-cranklength>`
@@ -3162,6 +3189,9 @@
                :ref:`armature<actuator-dcmotor-armature>`
 
             .. grid-item::
+               :ref:`efficiency<actuator-dcmotor-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<actuator-dcmotor-cranklength>`
 
             .. grid-item::
@@ -3196,6 +3226,9 @@
 
             .. grid-item::
                :ref:`saturation<actuator-dcmotor-saturation>`
+
+            .. grid-item::
+               :ref:`ironsat<actuator-dcmotor-ironsat>`
 
             .. grid-item::
                :ref:`inductance<actuator-dcmotor-inductance>`
@@ -3277,6 +3310,9 @@
 
             .. grid-item::
                :ref:`armature<actuator-plugin-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<actuator-plugin-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<actuator-plugin-cranklength>`
@@ -6201,6 +6237,9 @@
                :ref:`armature<default-general-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-general-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-general-cranklength>`
 
             .. grid-item::
@@ -6282,6 +6321,9 @@
                :ref:`armature<default-motor-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-motor-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-motor-cranklength>`
 
 
@@ -6328,6 +6370,9 @@
 
             .. grid-item::
                :ref:`armature<default-position-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<default-position-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<default-position-cranklength>`
@@ -6387,6 +6432,9 @@
                :ref:`armature<default-velocity-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-velocity-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-velocity-cranklength>`
 
             .. grid-item::
@@ -6442,6 +6490,9 @@
 
             .. grid-item::
                :ref:`armature<default-intvelocity-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<default-intvelocity-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<default-intvelocity-cranklength>`
@@ -6552,6 +6603,9 @@
                :ref:`armature<default-pid-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-pid-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-pid-cranklength>`
 
             .. grid-item::
@@ -6615,6 +6669,9 @@
                :ref:`armature<default-damper-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-damper-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-damper-cranklength>`
 
             .. grid-item::
@@ -6661,6 +6718,9 @@
 
             .. grid-item::
                :ref:`armature<default-cylinder-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<default-cylinder-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<default-cylinder-cranklength>`
@@ -6718,6 +6778,9 @@
 
             .. grid-item::
                :ref:`armature<default-muscle-armature>`
+
+            .. grid-item::
+               :ref:`efficiency<default-muscle-efficiency>`
 
             .. grid-item::
                :ref:`cranklength<default-muscle-cranklength>`
@@ -6819,6 +6882,9 @@
                :ref:`armature<default-dcmotor-armature>`
 
             .. grid-item::
+               :ref:`efficiency<default-dcmotor-efficiency>`
+
+            .. grid-item::
                :ref:`cranklength<default-dcmotor-cranklength>`
 
             .. grid-item::
@@ -6832,6 +6898,9 @@
 
             .. grid-item::
                :ref:`saturation<default-dcmotor-saturation>`
+
+            .. grid-item::
+               :ref:`ironsat<default-dcmotor-ironsat>`
 
             .. grid-item::
                :ref:`inductance<default-dcmotor-inductance>`

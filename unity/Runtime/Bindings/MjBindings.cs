@@ -1231,6 +1231,7 @@ public unsafe struct mjModel_ {
   public byte flg_gravcomp;
   public byte flg_surfacevel;
   public byte flg_adhesion;
+  public byte flg_efficiency;
   public mjOption_ opt;
   public mjVisual_ vis;
   public mjStatistic_ stat;
@@ -1647,6 +1648,7 @@ public unsafe struct mjModel_ {
   public double* actuator_damping;
   public double* actuator_dampingpoly;
   public double* actuator_armature;
+  public double* actuator_efficiency;
   public int* actuator_group;
   public double* actuator_user;
   public int* actuator_plugin;
